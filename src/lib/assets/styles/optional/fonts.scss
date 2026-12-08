@@ -21,3 +21,15 @@ body * {
 		YakuHanJP, Roboto, 'Noto Sans JP', 'ヒラギノ角ゴ ProN W3', 'Hiragino Kaku Gothic ProN',
 		'メイリオ', Meiryo, sans-serif;
 }
+
+/*
+ * コードの要素は等幅にする。body * より詳細度を高くして、読み込む順に頼らない。
+ * pre の中のハイライト用の span なども、body * に負けないよう子孫まで当てる。
+ * 日本語は本文と同じ字体で出す。
+ */
+body :is(code, kbd, samp, pre),
+body :is(code, kbd, samp, pre) * {
+	font-family:
+		'Roboto Mono', 'Noto Sans JP', 'ヒラギノ角ゴ ProN W3', 'Hiragino Kaku Gothic ProN', 'メイリオ',
+		Meiryo, monospace;
+}
