@@ -661,10 +661,11 @@
 	/* ImageUploader */
 	--svelte-ui-image-uploader-border-width: 1px;
 	--svelte-ui-image-uploader-border-style: dashed;
-	--svelte-ui-image-uploader-preview-border-radius: var(--svelte-ui-border-radius);
-	--svelte-ui-image-uploader-preview-border-radius-rounded: var(--svelte-ui-border-radius-rounded);
+	--svelte-ui-image-uploader-border-radius: var(--svelte-ui-border-radius);
+	--svelte-ui-image-uploader-border-radius-rounded: var(--svelte-ui-border-radius-rounded);
 	--svelte-ui-image-uploader-preview-gap: 16px;
-	--svelte-ui-image-uploader-bg: var(--base-50-transparent);
+	--svelte-ui-image-uploader-bg: var(--svelte-ui-form-bg);
+	--svelte-ui-image-uploader-image-border-color: var(--svelte-ui-border-weak-color);
 	--svelte-ui-image-uploader-border-color: var(--svelte-ui-border-color);
 	--svelte-ui-image-uploader-hover-bg: var(--svelte-ui-hover-overlay);
 	--svelte-ui-image-uploader-hover-border-color: var(--svelte-ui-primary-color);

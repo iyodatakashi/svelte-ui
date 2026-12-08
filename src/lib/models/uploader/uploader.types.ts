@@ -1,3 +1,4 @@
+import type { HTMLButtonAttributes } from 'svelte/elements';
 import type {
 	BivariantValueHandler,
 	FocusHandler,
@@ -13,12 +14,20 @@ import type {
 	IconWeight
 } from '#lib/models/icon/icon.types';
 
-export type FileUploaderProps = {
+/** Why a selected or dropped file was not accepted. */
+export type UploaderErrorReason = 'unsupported-type' | 'too-large';
+
+/** Passed to `onError` for each selected or dropped file that was not accepted. */
+export type UploaderError = {
+	file: File;
+	/** `'unsupported-type'`: not an image type the component accepts (`ImageUploader` only). `'too-large'`: larger than `maxFileSize`. */
+	reason: UploaderErrorReason;
+	/** A ready-to-show message in the current locale. */
+	message: string;
+};
+
+type FileUploaderBaseProps = {
 	// 基本プロパティ
-	/** Supports `bind:value`. */
-	value: FileList | null | undefined;
-	/** Allows selecting multiple files. @default false */
-	multiple?: boolean;
 	/** Maximum file size in bytes. Shows an error if exceeded. */
 	maxFileSize?: number;
 	placeholder?: string;
@@ -32,6 +41,29 @@ export type FileUploaderProps = {
 	width?: string | number;
 	height?: string | number;
 	rounded?: boolean;
+	/** Applied to the box that draws the background and border. */
+	customStyle?: string;
+
+	// 状態/動作
+	/**
+	 * Ignores choosing, dropping and removing, and dims the component like other disabled inputs.
+	 * Uploads and removals already running are not stopped. @default false
+	 */
+	disabled?: boolean;
+	/**
+	 * Saves a selected file right away. Called once for each selected or dropped file. Until it
+	 * settles, that file's item shows a spinner and has no remove button. The resolved value is not
+	 * used: `value` keeps the `File`. If it rejects, the file is taken out of `value` (single: the
+	 * previous value comes back). Show the error yourself.
+	 */
+	upload?: (file: File) => Promise<unknown>;
+	/**
+	 * Deletes a file whose remove button was pressed. The file leaves `value` at once, and this runs
+	 * in the background. If it rejects, the file comes back to where it was (single: only while no
+	 * other file has been chosen). Show the error yourself. Without `multiple`, a file chosen before
+	 * it settles is uploaded after it settles.
+	 */
+	remove?: (file: File) => Promise<unknown>;
 
 	// アイコン系
 	icon?: string;
@@ -44,7 +76,13 @@ export type FileUploaderProps = {
 	removeFileAriaLabel?: string;
 
 	// 入力イベント
-	onchange?: BivariantValueHandler<FileList | null | undefined>;
+	/** Called with the file when its remove button is pressed, after it leaves `value`. Not awaited. */
+	onRemove?: BivariantValueHandler<File>;
+	/**
+	 * Called once for each selected or dropped file that is not accepted (larger than `maxFileSize`).
+	 * The other files are still added (`onchange` is called after these calls). The component shows nothing itself: show `message` yourself.
+	 */
+	onError?: BivariantValueHandler<UploaderError>;
 
 	// フォーカスイベント
 	onfocus?: FocusHandler;
@@ -67,12 +105,24 @@ export type FileUploaderProps = {
 	onpointerleave?: PointerHandler;
 };
 
-export type ImageUploaderProps = {
-	// 基本プロパティ
+export type FileUploaderSingleProps = FileUploaderBaseProps & {
 	/** Supports `bind:value`. */
-	value: FileList | null | undefined;
-	/** Allows selecting multiple images. @default false */
-	multiple?: boolean;
+	value: File | null | undefined;
+	multiple?: false;
+	onchange?: BivariantValueHandler<File | null>;
+};
+
+export type FileUploaderMultipleProps = FileUploaderBaseProps & {
+	/** Supports `bind:value`. New files are added to the end. */
+	value: File[] | null | undefined;
+	multiple: true;
+	onchange?: BivariantValueHandler<File[]>;
+};
+
+export type FileUploaderProps = FileUploaderSingleProps | FileUploaderMultipleProps;
+
+type ImageUploaderBaseProps = {
+	// 基本プロパティ
 	/** Maximum file size in bytes. Shows an error if exceeded. */
 	maxFileSize?: number;
 	placeholder?: string;
@@ -83,13 +133,38 @@ export type ImageUploaderProps = {
 	accept?: string;
 
 	// スタイル/レイアウト
+	/** Width of each tile (the frame and the thumbnail). */
 	width?: string | number;
+	/** Height of each tile. Ignored when `aspectRatio` is set. */
 	height?: string | number;
+	/** Height follows `width` at this ratio (e.g. `"3 / 1"`). */
+	aspectRatio?: string | number;
 	rounded?: boolean;
-	/** Preview display style. @default 'framed' */
-	previewStyle?: 'plain' | 'framed';
-	/** Adapts preview size to the image aspect ratio. @default false */
+	/** Applied to each tile, the box that draws the background and border. Thumbnails are clipped to the tile's shape. */
+	customStyle?: string;
+	/** Tile height follows the image aspect ratio. Ignored when `aspectRatio` is set. @default false */
 	previewAdaptive?: boolean;
+
+	// 状態/動作
+	/**
+	 * Ignores choosing, dropping and removing, and dims the component like other disabled inputs.
+	 * Uploads and removals already running are not stopped. @default false
+	 */
+	disabled?: boolean;
+	/**
+	 * Saves a selected file right away and resolves with the URL of the saved image. Called once
+	 * for each selected or dropped file. Until it settles, that file's tile shows a spinner and has
+	 * no remove button; then the file in `value` is replaced by the URL. If it rejects, the file is
+	 * taken out of `value` (single: the previous value comes back). Show the error yourself.
+	 */
+	upload?: (file: File) => Promise<string>;
+	/**
+	 * Deletes an item whose remove button was pressed. The item leaves `value` at once, and this runs
+	 * in the background. If it rejects, the item comes back to where it was (single: only while no
+	 * other image has been chosen). Show the error yourself. Without `multiple`, an image chosen
+	 * before it settles is uploaded after it settles.
+	 */
+	remove?: (item: ImageUploaderItem) => Promise<unknown>;
 
 	// アイコン系
 	icon?: string;
@@ -102,7 +177,14 @@ export type ImageUploaderProps = {
 	removeFileAriaLabel?: string;
 
 	// 入力イベント
-	onchange?: BivariantValueHandler<FileList | null | undefined>;
+	/** Called with the item when its remove button is pressed, after it leaves `value`. Not awaited. */
+	onRemove?: BivariantValueHandler<ImageUploaderItem>;
+	/**
+	 * Called once for each selected or dropped file that is not accepted (not a supported image
+	 * type, or larger than `maxFileSize`). The other files are still added (`onchange` is called after these calls). The component shows
+	 * nothing itself: show `message` yourself.
+	 */
+	onError?: BivariantValueHandler<UploaderError>;
 
 	// フォーカスイベント
 	onfocus?: FocusHandler;
@@ -125,23 +207,63 @@ export type ImageUploaderProps = {
 	onpointerleave?: PointerHandler;
 };
 
-export type ImageUploaderPreviewProps = {
+/** A selected file, or the URL of an image that already exists. */
+export type ImageUploaderItem = File | string;
+
+export type ImageUploaderSingleProps = ImageUploaderBaseProps & {
+	/** Supports `bind:value`. */
+	value: ImageUploaderItem | null | undefined;
+	multiple?: false;
+	onchange?: BivariantValueHandler<ImageUploaderItem | null>;
+};
+
+export type ImageUploaderMultipleProps = ImageUploaderBaseProps & {
+	/** Supports `bind:value`. New files are added to the end. */
+	value: ImageUploaderItem[] | null | undefined;
+	multiple: true;
+	onchange?: BivariantValueHandler<ImageUploaderItem[]>;
+};
+
+export type ImageUploaderProps = ImageUploaderSingleProps | ImageUploaderMultipleProps;
+
+export type ImageUploaderTileProps = {
 	// 基本プロパティ
-	file: File;
+	file?: File;
+	src?: string;
+	placeholder?: string;
 
 	// HTML属性系
 	id?: string;
+	/** When set, the tile content is a button with these attributes (choosing a file). */
+	pickButton?: HTMLButtonAttributes;
 
 	// スタイル/レイアウト
 	width?: string | number;
 	height?: string | number;
-	previewAdaptive?: boolean;
+	aspectRatio?: string | number;
 	rounded?: boolean;
-	previewStyle?: 'plain' | 'framed';
+	customStyle?: string;
+	previewAdaptive?: boolean;
+
+	// アイコン系
+	icon?: string;
+	iconSize?: number;
+	iconFilled?: boolean;
+	iconWeight?: IconWeight;
+	iconGrade?: IconGrade;
+	iconOpticalSize?: IconOpticalSize;
+	iconVariant?: IconVariant;
+
+	// 状態/動作
+	isDragOver?: boolean;
+	loading?: boolean;
+	/** The choose button is disabled and the remove button is hidden. */
+	disabled?: boolean;
 
 	// ARIA/アクセシビリティ
 	removeFileAriaLabel?: string;
 
 	// 入力イベント
-	onRemove: () => void;
+	/** When set, a tile with an image shows the remove button. */
+	onRemove?: () => void;
 };

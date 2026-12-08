@@ -1,12 +1,17 @@
 <!-- ImageUploader.svelte -->
 
 <script lang="ts">
-	import Icon from './Icon.svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { t } from '#lib/models/i18n/i18n';
 	import { announceToScreenReader } from '#lib/utils/accessibility';
-	import { getStyleFromNumber } from '#lib/utils/style';
-	import ImageUploaderPreview from './ImageUploaderPreview.svelte';
-	import type { ImageUploaderProps } from '#lib/models/uploader/uploader.types';
+	import { insertInOriginalOrder } from '#lib/utils/uploaderValue';
+	import ImageUploaderTile from './ImageUploaderTile.svelte';
+	import type { HTMLButtonAttributes } from 'svelte/elements';
+	import type {
+		ImageUploaderItem,
+		ImageUploaderProps,
+		UploaderError
+	} from '#lib/models/uploader/uploader.types';
 
 	// =========================================================================
 	// Props, States & Constants
@@ -26,8 +31,9 @@
 		// スタイル/レイアウト
 		width = '120px',
 		height = '120px',
+		aspectRatio,
 		rounded = false,
-		previewStyle = 'framed',
+		customStyle,
 
 		// アイコン系
 		icon = 'add_photo_alternate',
@@ -41,9 +47,14 @@
 
 		// 状態/動作
 		previewAdaptive = false,
+		disabled = false,
 
 		// 入力イベント
 		onchange = () => {}, // No params for type inference
+		onRemove = () => {}, // No params for type inference
+		onError = () => {}, // No params for type inference
+		upload,
+		remove,
 
 		// フォーカスイベント
 		onfocus = () => {}, // No params for type inference
@@ -66,20 +77,24 @@
 		onpointerleave = () => {} // No params for type inference
 	}: ImageUploaderProps = $props();
 
-	let dropAreaRef: HTMLButtonElement;
 	let fileInputRef: HTMLInputElement;
 	let isHover: boolean = $state(false);
-	let errorMessage: string = $state('');
+	/** upload が終わるのを待っている画像 */
+	const busyItems = new SvelteSet<ImageUploaderItem>();
+	/** まだ終わっていない remove（単一では、これが終わってから upload を呼ぶ） */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- upload を始めるときに読むだけで、表示には使わないので反応性は要らない
+	const pendingRemovals = new Set<Promise<unknown>>();
+	/** 上げ終わって URL に差し替えたファイル。消すのに失敗して戻すとき、消す前の並びの File を URL に読み替える */
+	const uploadedUrls = new WeakMap<File, string>();
 
 	// =========================================================================
 	// Effects
 	// =========================================================================
 	$effect(() => {
-		if (value && value.length > 0) {
-			const fileCount = value.length;
-			const fileNames = Array.from(value)
-				.map((file) => file.name)
-				.join(', ');
+		const files = items.filter((item): item is File => item instanceof File);
+		if (files.length > 0) {
+			const fileCount = files.length;
+			const fileNames = files.map((file) => file.name).join(', ');
 			announceToScreenReader(
 				`${fileCount} image${fileCount > 1 ? 's' : ''} selected: ${fileNames}`
 			);
@@ -89,19 +104,25 @@
 	// =========================================================================
 	// Methods
 	// =========================================================================
+	// 単一で、いまの画像を上げているあいだは、選び直しとドロップを受け付けない
+	// disabled のあいだは、選ぶ・ドロップ・× と、利用側へのイベントの知らせを止める（Input と同じ）
 	const handleClick = () => {
+		if (disabled || isPickBlocked) return;
 		fileInputRef?.click();
 	};
 
 	const handleFocus = (event: FocusEvent) => {
+		if (disabled) return;
 		onfocus?.(event);
 	};
 
 	const handleBlur = (event: FocusEvent) => {
+		if (disabled) return;
 		onblur?.(event);
 	};
 
 	const handleKeyDown = (event: KeyboardEvent) => {
+		if (disabled) return;
 		onkeydown?.(event);
 		if (event.key === 'Enter' || event.key === ' ') {
 			event.preventDefault();
@@ -110,34 +131,42 @@
 	};
 
 	const handleKeyUp = (event: KeyboardEvent) => {
+		if (disabled) return;
 		onkeyup?.(event);
 	};
 
 	const handleMouseEnter = (event: MouseEvent) => {
+		if (disabled) return;
 		onmouseenter?.(event);
 	};
 
 	const handleMouseLeave = (event: MouseEvent) => {
+		if (disabled) return;
 		onmouseleave?.(event);
 	};
 
 	const handleTouchStart = (event: TouchEvent) => {
+		if (disabled) return;
 		ontouchstart?.(event);
 	};
 
 	const handleTouchEnd = (event: TouchEvent) => {
+		if (disabled) return;
 		ontouchend?.(event);
 	};
 
 	const handlePointerEnter = (event: PointerEvent) => {
+		if (disabled) return;
 		onpointerenter?.(event);
 	};
 
 	const handlePointerLeave = (event: PointerEvent) => {
+		if (disabled) return;
 		onpointerleave?.(event);
 	};
 
-	const validateFile = (file: File): boolean => {
+	// 受け付けないファイルなら、その理由と、そのまま出せる文言を返す
+	const findError = (file: File): UploaderError | null => {
 		// サポートされる画像タイプ
 		const supportedTypes = [
 			'image/jpeg',
@@ -149,147 +178,181 @@
 		];
 
 		if (!supportedTypes.includes(file.type)) {
-			errorMessage = t('imageUploader.unsupportedFileFormat');
-			return false;
+			return {
+				file,
+				reason: 'unsupported-type',
+				message: t('imageUploader.unsupportedFileFormat')
+			};
 		}
 
 		if (file.size > maxFileSize) {
-			errorMessage = t('imageUploader.fileSizeExceeded', {
-				maxSize: (maxFileSize / 1024 / 1024).toFixed(1)
-			});
-			return false;
+			return {
+				file,
+				reason: 'too-large',
+				message: t('imageUploader.fileSizeExceeded', {
+					maxSize: (maxFileSize / 1024 / 1024).toFixed(1)
+				})
+			};
 		}
 
-		errorMessage = '';
-		return true;
+		return null;
 	};
 
+	// ダイアログとドロップで届いた FileList は配列に移してから値にする
 	const handleFileChange = (fileList: FileList | null) => {
-		if (!fileList) return;
+		if (!fileList || disabled || isPickBlocked) return;
 
-		const validFiles: File[] = [];
-		for (let i = 0; i < fileList.length; i++) {
-			const file = fileList[i];
-			if (validateFile(file)) {
-				validFiles.push(file);
-			}
-			// 無効なファイルは単純にスキップ
-		}
+		// 受け付けないファイルは、1 つずつ onError で知らせて外し、残りはそのまま加える。表示は利用側に任せる
+		const validFiles = Array.from(fileList).filter((file) => {
+			const error = findError(file);
+			if (error) onError(error);
+			return !error;
+		});
 
-		// 有効なファイルがある場合のみ更新
 		if (validFiles.length > 0) {
-			const dataTransfer = new DataTransfer();
-
-			// multipleの場合は既存のファイルを保持して追加
-			if (multiple && value) {
-				for (let i = 0; i < value.length; i++) {
-					dataTransfer.items.add(value[i]);
-				}
+			if (multiple) {
+				const nextValue = [...items, ...validFiles];
+				value = nextValue;
+				(onchange as (value: ImageUploaderItem[]) => void)(nextValue);
+				validFiles.forEach((file) => void uploadFile(file, undefined));
+			} else {
+				const previous = items[0] ?? null;
+				const nextValue = validFiles[0];
+				value = nextValue;
+				(onchange as (value: ImageUploaderItem | null) => void)(nextValue);
+				void uploadFile(nextValue, previous);
 			}
-
-			// 新しく選択されたファイルのみを追加
-			validFiles.forEach((file) => dataTransfer.items.add(file));
-			value = dataTransfer.files;
-			onchange(value);
 		}
 
-		// input要素をリセット
 		if (fileInputRef) {
 			fileInputRef.value = '';
 		}
 	};
 
-	const removeFile = (index: number) => {
-		if (!value) return;
-
-		const dt = new DataTransfer();
-		for (let i = 0; i < value.length; i++) {
-			if (i !== index) {
-				dt.items.add(value[i]);
-			}
-		}
-		if (dt.files.length > 0) {
-			value = dt.files;
+	/** 値の中の 1 つを差し替える（next が undefined なら取り除く）。もう値に無ければ何もしない */
+	const replaceItem = (target: ImageUploaderItem, next: ImageUploaderItem | null | undefined) => {
+		if (!items.includes(target)) return;
+		if (multiple) {
+			value =
+				next === undefined || next === null
+					? items.filter((item) => item !== target)
+					: items.map((item) => (item === target ? next : item));
 		} else {
-			// 空の場合は空のFileListを作成
-			const emptyDt = new DataTransfer();
-			value = emptyDt.files;
+			value = next ?? null;
+		}
+	};
+
+	/** 画像を先に読み込んでおく。選んだ画像から URL に差し替えるとき、空白を挟まない */
+	const preload = async (url: string) => {
+		const image = new Image();
+		image.src = url;
+		await image.decode().catch(() => undefined);
+	};
+
+	// upload が渡されていれば、選んだファイルをその場で上げる。上げているあいだはそのタイルにスピナーを出し、
+	// 終われば値の中のファイルを URL に差し替える。失敗したら選ぶ前に戻す（知らせるのは利用側）。
+	// 単一では、前の画像を消す remove が終わってから上げ、サーバーに届く順を「消す → 置く」にする
+	const uploadFile = async (file: File, previous: ImageUploaderItem | null | undefined) => {
+		if (!upload) return;
+
+		busyItems.add(file);
+		try {
+			if (!multiple) await Promise.allSettled([...pendingRemovals]);
+			const url = await upload(file);
+			await preload(url);
+			uploadedUrls.set(file, url);
+			replaceItem(file, url);
+		} catch {
+			replaceItem(file, previous);
+		} finally {
+			busyItems.delete(file);
+		}
+	};
+
+	// × を押したら、すぐ値から外して onRemove で知らせる。remove が渡されていれば裏で呼び、
+	// 失敗したら外したものを戻す（知らせるのは利用側）
+	const removeItem = (index: number) => {
+		const removed = items[index];
+		if (disabled || removed === undefined || isItemBusy(removed)) return;
+
+		const snapshot = [...items];
+		value = multiple ? items.filter((_, i) => i !== index) : null;
+		onRemove(removed);
+		if (!remove) return;
+
+		const pending = new Promise<unknown>((resolve) => resolve(remove(removed)));
+		pendingRemovals.add(pending);
+		void pending
+			.catch(() => restoreItem(removed, snapshot))
+			.finally(() => pendingRemovals.delete(pending));
+	};
+
+	// 消すのに失敗したものを戻す。値はいまの値から作り、利用側があとから書き換えた値を上書きしない。
+	// 単一では、空のままのときだけ戻す（あいだに選んだ画像や、外から入った値を残す）
+	const restoreItem = (item: ImageUploaderItem, snapshot: ImageUploaderItem[]) => {
+		if (items.includes(item)) return;
+		if (multiple) {
+			const order = snapshot.map((entry) =>
+				entry instanceof File ? (uploadedUrls.get(entry) ?? entry) : entry
+			);
+			value = insertInOriginalOrder(items, item, order);
+		} else if (items.length === 0) {
+			value = item;
 		}
 	};
 
 	export const reset = () => {
 		if (fileInputRef) {
 			fileInputRef.value = '';
-			value = null;
-			errorMessage = '';
+			value = multiple ? [] : null;
 		}
 	};
 
 	// =========================================================================
 	// $derived
 	// =========================================================================
-	const previewWidthStyle = $derived(getStyleFromNumber(width));
-	const previewHeightStyle = $derived(getStyleFromNumber(height));
-</script>
+	const items: ImageUploaderItem[] = $derived(Array.isArray(value) ? value : value ? [value] : []);
+	// 同じ URL が複数あっても each のキーが重ならないようにする
+	const itemKeys = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- 派生値の計算の中だけで使う一時的な Map で、反応性は要らない
+		const counts = new Map<ImageUploaderItem, number>();
+		return items.map((item) => {
+			const count = counts.get(item) ?? 0;
+			counts.set(item, count + 1);
+			return count === 0 ? item : `${typeof item === 'string' ? item : item.name}\u0000${count}`;
+		});
+	});
+	const hasImage = $derived(items.length > 0);
+	// 上げている画像（タイルごと）
+	const isItemBusy = (item: ImageUploaderItem) => busyItems.has(item);
+	const isBusy = $derived(items.some((item) => busyItems.has(item)));
+	// 選ぶためのタイル: 単一なら画像があってもこのタイル、複数なら末尾の「追加」のタイル
+	const pickItem = $derived(!multiple && hasImage ? items[0] : undefined);
+	const isPickBlocked = $derived(pickItem !== undefined && busyItems.has(pickItem));
 
-{#snippet preview(file: File, index: number)}
-	<ImageUploaderPreview
-		{file}
-		{width}
-		{height}
-		{previewAdaptive}
-		{rounded}
-		{previewStyle}
-		id={id ? `${id}-preview-${index}` : undefined}
-		{removeFileAriaLabel}
-		onRemove={() => removeFile(index)}
-	/>
-{/snippet}
-
-<div
-	class="image-uploader"
-	class:image-uploader--multiple={multiple}
-	class:image-uploader--rounded={rounded}
-	class:image-uploader--adaptive={previewAdaptive}
-	style:--internal-image-uploader-button-width={previewWidthStyle}
-	style:--internal-image-uploader-button-height={previewHeightStyle}
-	data-testid="image-uploader"
->
-	{#if multiple}
-		{#if value}
-			{#each value as file, index (file)}
-				{@render preview(file, index)}
-			{/each}
-		{/if}
-	{/if}
-	<button
-		bind:this={dropAreaRef}
-		class="image-uploader__button"
-		class:image-uploader__button--hover={isHover}
-		class:image-uploader__button--has-images={!multiple && value && value.length > 0}
-		class:image-uploader__button--rounded={rounded}
-		onclick={handleClick}
-		onfocus={handleFocus}
-		onblur={handleBlur}
-		onkeydown={handleKeyDown}
-		onkeyup={handleKeyUp}
-		onmouseenter={handleMouseEnter}
-		onmouseleave={handleMouseLeave}
-		ontouchstart={handleTouchStart}
-		ontouchend={handleTouchEnd}
-		onpointerenter={handlePointerEnter}
-		onpointerleave={handlePointerLeave}
-		ondragover={(event) => {
+	const pickButton: HTMLButtonAttributes = $derived({
+		onclick: handleClick,
+		onfocus: handleFocus,
+		onblur: handleBlur,
+		onkeydown: handleKeyDown,
+		onkeyup: handleKeyUp,
+		onmouseenter: handleMouseEnter,
+		onmouseleave: handleMouseLeave,
+		ontouchstart: handleTouchStart,
+		ontouchend: handleTouchEnd,
+		onpointerenter: handlePointerEnter,
+		onpointerleave: handlePointerLeave,
+		ondragover: (event) => {
 			event.stopPropagation();
 			event.preventDefault();
-			isHover = true;
-		}}
-		ondragleave={(event) => {
+			isHover = !disabled && !isPickBlocked;
+		},
+		ondragleave: (event) => {
 			event.stopPropagation();
 			event.preventDefault();
 			isHover = false;
-		}}
-		ondrop={(event) => {
+		},
+		ondrop: (event) => {
 			event.stopPropagation();
 			event.preventDefault();
 			isHover = false;
@@ -297,35 +360,57 @@
 			if (fileList) {
 				handleFileChange(fileList);
 			}
-		}}
-		aria-label={t('imageUploader.uploadImage')}
-	>
-		{#if !multiple && value && value.length > 0}
-			{@render preview(value[0], 0)}
-		{:else}
-			<div class="image-uploader__description">
-				<Icon
-					size={iconSize}
-					filled={iconFilled}
-					weight={iconWeight}
-					grade={iconGrade}
-					opticalSize={iconOpticalSize}
-					variant={iconVariant}>{icon}</Icon
-				>
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- placeholder は改行などに HTML を書ける仕様。利用者のコードが渡す文字列で、入力値ではない -->
-				{@html placeholder}
-			</div>
-		{/if}
-	</button>
+		},
+		'aria-label': t('imageUploader.uploadImage'),
+		'aria-disabled': isPickBlocked ? 'true' : undefined
+	});
+</script>
 
-	{#if errorMessage}
-		<div class="image-uploader__error-message" role="alert" aria-live="polite">
-			{errorMessage}
-		</div>
+{#snippet tile(item: ImageUploaderItem | undefined, index: number, isPicker: boolean)}
+	<ImageUploaderTile
+		file={item instanceof File ? item : undefined}
+		src={typeof item === 'string' ? item : undefined}
+		{placeholder}
+		id={id && item !== undefined ? `${id}-preview-${index}` : undefined}
+		pickButton={isPicker ? pickButton : undefined}
+		{width}
+		{height}
+		{aspectRatio}
+		{rounded}
+		{customStyle}
+		{previewAdaptive}
+		{icon}
+		{iconSize}
+		{iconFilled}
+		{iconWeight}
+		{iconGrade}
+		{iconOpticalSize}
+		{iconVariant}
+		isDragOver={isPicker && isHover}
+		loading={item !== undefined && isItemBusy(item)}
+		{disabled}
+		{removeFileAriaLabel}
+		onRemove={item !== undefined ? () => removeItem(index) : undefined}
+	/>
+{/snippet}
+
+<div
+	class="image-uploader"
+	class:image-uploader--multiple={multiple}
+	class:image-uploader--disabled={disabled}
+	aria-busy={isBusy ? 'true' : undefined}
+	data-testid="image-uploader"
+>
+	{#if multiple}
+		{#each items as item, index (itemKeys[index])}
+			{@render tile(item, index, false)}
+		{/each}
 	{/if}
+	{@render tile(pickItem, 0, true)}
 
 	<input
 		bind:this={fileInputRef}
+		{disabled}
 		{accept}
 		{multiple}
 		class="image-uploader__input"
@@ -344,7 +429,6 @@
 	@use '#lib/assets/styles/component-base' as base;
 
 	@include base.box-sizing;
-	@include base.button-reset;
 
 	.image-uploader {
 		position: relative;
@@ -357,94 +441,10 @@
 		gap: var(--svelte-ui-image-uploader-preview-gap);
 	}
 
-	.image-uploader__button {
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		align-items: center;
-		position: relative;
-		max-width: 100%;
-		min-width: var(--internal-image-uploader-button-width);
-		min-height: var(--internal-image-uploader-button-height);
-		padding: 16px;
-		background-color: var(--svelte-ui-form-bg);
-		border-radius: var(--svelte-ui-border-radius);
-		cursor: pointer;
-		transition: background-color var(--svelte-ui-transition-duration);
-	}
-
-	.image-uploader__button::before {
-		content: '';
-		display: block;
-		position: absolute;
-		top: 0;
-		left: 0;
-		width: 100%;
-		height: 100%;
-		background-color: transparent;
-		border: var(--svelte-ui-image-uploader-border-style)
-			var(--svelte-ui-image-uploader-border-width) var(--svelte-ui-image-uploader-border-color);
-		border-radius: var(--svelte-ui-border-radius);
-		transition-property: background-color border-color;
-		transition-duration: var(--svelte-ui-transition-duration);
-	}
-
-	.image-uploader__button--rounded,
-	.image-uploader__button--rounded::before {
-		border-radius: var(--svelte-ui-border-radius-rounded);
-	}
-
-	@media (hover: hover) {
-		.image-uploader__button:hover::before,
-		.image-uploader__button--hover::before {
-			background-color: var(--svelte-ui-image-uploader-hover-bg);
-			border-color: var(--svelte-ui-image-uploader-hover-border-color);
-		}
-	}
-
-	.image-uploader:focus-visible {
-		outline: var(--svelte-ui-focus-outline-inner);
-		outline-offset: var(--svelte-ui-focus-outline-offset-inner);
-	}
-
-	.image-uploader__button--hover {
-		background-color: var(--svelte-ui-image-uploader-hover-bg);
-		border-color: var(--svelte-ui-primary-color);
-	}
-
-	.image-uploader__button--has-images {
-		padding: 0;
-		background: transparent;
-
-		&::before {
-			background: transparent;
-			border: none;
-		}
-	}
-
-	.image-uploader__description {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 16px;
-		color: var(--svelte-ui-text-subtle-color);
-		text-align: center;
-	}
-
-	@media (hover: hover) {
-		.image-uploader__button:hover .image-uploader__description,
-		.image-uploader__button--hover .image-uploader__description {
-			color: var(--svelte-ui-image-uploader-hover-color);
-		}
-	}
-
-	.image-uploader__error-message {
-		margin-top: 8px;
-		padding: 8px 12px;
-		background-color: var(--svelte-ui-error-container-color);
-		color: var(--svelte-ui-error-color);
-		border-radius: var(--svelte-ui-border-radius);
-		font-size: var(--svelte-ui-font-size-sm);
+	/* disabled: ほかの入力の部品と同じく、全体を薄くし、カーソルで押せないことを示す */
+	.image-uploader--disabled {
+		opacity: var(--svelte-ui-input-disabled-opacity);
+		cursor: not-allowed;
 	}
 
 	.image-uploader__input {

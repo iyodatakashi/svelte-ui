@@ -33,7 +33,7 @@
 		start: new Date(),
 		end: new Date('2025-11-28')
 	});
-	let fileList: FileList | undefined = $state();
+	let fileList: File[] = $state([]);
 	let multiSelectValues: string[] = $state([]);
 
 	const options = [
@@ -59,7 +59,7 @@
 
 	const handleInputKeydown = () => {};
 
-	const handleChangeFileList = (newValue: FileList) => {
+	const handleChangeFileList = (newValue: File[]) => {
 		console.log(newValue);
 	};
 

@@ -48,7 +48,7 @@ test('色を指定していない button はテーマの文字色を継承する
 /** 自前で色を持たず、リセットの継承に依存しているボタン */
 const INHERITING: [string, unknown, Record<string, unknown>, string][] = [
 	['Datepicker', Datepicker, { value: null }, '.datepicker__trigger-overlay'],
-	['FileUploader', FileUploader, {}, 'button.file-uploader']
+	['FileUploader', FileUploader, {}, 'button.file-uploader__button']
 ];
 
 test.each(INHERITING)(

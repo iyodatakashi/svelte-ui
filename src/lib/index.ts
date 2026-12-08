@@ -57,10 +57,19 @@ export type { DialogProps } from '#lib/models/overlay/overlay.types';
 export type { DrawerProps } from '#lib/models/overlay/overlay.types';
 export type { FabProps } from '#lib/models/button/button.types';
 export type { FileUploaderProps } from '#lib/models/uploader/uploader.types';
+export type {
+	FileUploaderSingleProps,
+	FileUploaderMultipleProps
+} from '#lib/models/uploader/uploader.types';
+export type { UploaderError, UploaderErrorReason } from '#lib/models/uploader/uploader.types';
 export type { IconProps } from '#lib/models/icon/icon.types';
 export type { IconButtonProps } from '#lib/models/button/button.types';
 export type { ImageUploaderProps } from '#lib/models/uploader/uploader.types';
-export type { ImageUploaderPreviewProps } from '#lib/models/uploader/uploader.types';
+export type {
+	ImageUploaderItem,
+	ImageUploaderSingleProps,
+	ImageUploaderMultipleProps
+} from '#lib/models/uploader/uploader.types';
 export type { InputProps } from '#lib/models/field/field.types';
 export type { LoadingSpinnerProps } from '#lib/models/loadingSpinner/loadingSpinner.types';
 export type { ModalProps } from '#lib/models/overlay/overlay.types';

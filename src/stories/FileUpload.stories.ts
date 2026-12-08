@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/sveltekit';
 import FileUploader from '#lib/sharedComponents/FileUploader.svelte';
+import FileUploaderErrorExample from './FileUploaderErrorExample.svelte';
 
 const meta = {
 	title: 'Forms/FileUploader',
@@ -22,9 +23,24 @@ const meta = {
 			control: 'text',
 			description: 'Accepted file types (e.g. ".jpg,.png,.pdf")'
 		},
+		disabled: {
+			control: 'boolean',
+			description:
+				'Ignores choosing, dropping and removing, and dims the component like other disabled inputs. The remove buttons are hidden. Uploads and removals already running are not stopped.'
+		},
+		upload: {
+			control: false,
+			description:
+				"`(file) => Promise<unknown>`. Saves a selected file right away. Until it settles, only that file's item shows a spinner in place of the remove button. `value` keeps the `File`. If it rejects, the file is taken out of `value`."
+		},
+		customStyle: {
+			control: 'text',
+			description: 'Inline style for the box that draws the background and border'
+		},
 		value: {
 			control: false,
-			description: 'Selected file list (bindable)'
+			description:
+				'Bindable. Without `multiple`: one `File` or `null`. With `multiple`: an array of `File`; selected or dropped files are added to the end.'
 		},
 		multiple: {
 			control: 'boolean',
@@ -87,7 +103,25 @@ const meta = {
 		onchange: {
 			control: false,
 			action: 'changed',
-			description: 'Callback when file selection changes'
+			description:
+				'Called with the new `value` when files are selected or dropped. Not called when a file is removed.'
+		},
+		remove: {
+			control: false,
+			description:
+				'`(file) => Promise<unknown>`. Deletes the file in the background after it leaves `value`. If it rejects, the file comes back to where it was. Without `multiple`, a file chosen before it settles is uploaded after it settles.'
+		},
+		onError: {
+			control: false,
+			action: 'error',
+			description:
+				'Called once for each selected or dropped file larger than `maxFileSize`, with `{ file, reason: "too-large", message }`. `message` is ready to show. The component shows nothing itself.'
+		},
+		onRemove: {
+			control: false,
+			action: 'removed',
+			description:
+				'Called with the `File` whose remove button was pressed. `value` becomes `null` (single) or the array without that file (multiple). A notification only: it is not awaited. To delete the file on a server, use `remove`.'
 		},
 		// 新しいイベントハンドラのargTypes
 		onfocus: {
@@ -147,6 +181,43 @@ export const MultipleFiles: Story = {
 	}
 };
 
+export const MultipleWithFiles: Story = {
+	args: {
+		multiple: true,
+		value: [
+			new File(['a'], 'report.pdf', { type: 'application/pdf' }),
+			new File(['b'], 'notes.txt', { type: 'text/plain' })
+		]
+	}
+};
+
+export const Disabled: Story = {
+	args: {
+		multiple: true,
+		disabled: true,
+		value: [
+			new File(['a'], 'report.pdf', { type: 'application/pdf' }),
+			new File(['b'], 'notes.txt', { type: 'text/plain' })
+		]
+	}
+};
+
+export const DisabledEmpty: Story = {
+	args: {
+		disabled: true
+	}
+};
+
+/** Each selected file is saved on its own: only its item shows a spinner, for 2 seconds here. Removing hides the file at once; `remove` runs in the background (1 second here). */
+export const MultipleUpload: Story = {
+	args: {
+		multiple: true,
+		value: [new File(['a'], 'report.pdf', { type: 'application/pdf' })],
+		upload: () => new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+		remove: () => new Promise<void>((resolve) => setTimeout(resolve, 1000))
+	}
+};
+
 export const CustomSize: Story = {
 	args: {
 		width: '300px',
@@ -160,8 +231,20 @@ export const Rounded: Story = {
 	}
 };
 
+export const WithoutBorder: Story = {
+	args: {
+		customStyle: 'border: none; border-radius: 0'
+	}
+};
+
 export const CustomPlaceholder: Story = {
 	args: {
 		placeholder: 'Click or drop files here<br />Max 10MB'
 	}
+};
+
+/** The component shows no error itself. Pass `onError` and show `message` yourself (here in a `role="alert"` element below). */
+export const ShowingErrors: Story = {
+	args: { value: null, maxFileSize: 100 * 1024 },
+	render: (args) => ({ Component: FileUploaderErrorExample, props: args })
 };

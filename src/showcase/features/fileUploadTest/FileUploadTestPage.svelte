@@ -2,9 +2,9 @@
 	import Button from '#lib/sharedComponents/Button.svelte';
 	import FileUploader from '#lib/sharedComponents/FileUploader.svelte';
 
-	let files: FileList | undefined = $state();
-	let imageFiles: FileList | undefined = $state();
-	let singleFile: FileList | undefined = $state();
+	let files: File | null = $state(null);
+	let imageFiles: File | null = $state(null);
+	let singleFile: File | null = $state(null);
 	let fileUploadRef: { reset: () => void };
 
 	const handleReset = () => {
@@ -32,11 +32,11 @@
 		<div class="controls">
 			<Button onclick={handleReset}>リセット</Button>
 		</div>
-		{#if files && files.length > 0}
+		{#if files}
 			<div class="file-display">
 				<h3>選択されたファイル:</h3>
 				<ul>
-					{#each files as file (file)}
+					{#each [files] as file (file)}
 						<li>{file.name} ({formatFileSize(file.size)})</li>
 					{/each}
 				</ul>
@@ -47,11 +47,11 @@
 	<div class="test-section">
 		<h2>画像のみ</h2>
 		<FileUploader bind:value={imageFiles} accept=".jpg,.jpeg,.png,.gif,.webp" />
-		{#if imageFiles && imageFiles.length > 0}
+		{#if imageFiles}
 			<div class="file-display">
 				<h3>選択された画像:</h3>
 				<ul>
-					{#each imageFiles as file (file)}
+					{#each [imageFiles] as file (file)}
 						<li>{file.name} ({formatFileSize(file.size)})</li>
 					{/each}
 				</ul>
@@ -62,11 +62,11 @@
 	<div class="test-section">
 		<h2>ドキュメントのみ</h2>
 		<FileUploader bind:value={singleFile} accept=".pdf,.doc,.docx,.txt" />
-		{#if singleFile && singleFile.length > 0}
+		{#if singleFile}
 			<div class="file-display">
 				<h3>選択されたファイル:</h3>
 				<ul>
-					{#each singleFile as file (file)}
+					{#each [singleFile] as file (file)}
 						<li>{file.name} ({formatFileSize(file.size)})</li>
 					{/each}
 				</ul>

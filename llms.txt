@@ -403,9 +403,26 @@ snackbar.info('New version available');
 ### FileUploader / ImageUploader
 
 ```svelte
-<FileUploader bind:value={files} accept=".pdf,.docx" multiple />
-<ImageUploader bind:value={images} accept="image/*" multiple previewStyle="framed" />
+<!-- FileUploader: value is File | null, or File[] with multiple -->
+<FileUploader bind:value={files} accept=".pdf,.docx" multiple onRemove={(file) => {}} />
+
+<!-- Save each file as it is selected: value keeps the File, the resolved value is not used -->
+<FileUploader bind:value={files} multiple upload={(file) => saveFile(file)} remove={(file) => deleteFile(file)} />
+
+<!-- ImageUploader single: value is File | string (URL of a saved image) | null -->
+<ImageUploader bind:value={icon} width={96} height={96} rounded onRemove={deleteIcon} />
+
+<!-- Cover image: full width, 3:1, no border, square corners -->
+<ImageUploader bind:value={cover} width="100%" aspectRatio="3 / 1" customStyle="border: none; border-radius: 0" />
+
+<!-- ImageUploader multiple: value is (File | string)[]; new files are added to the end -->
+<ImageUploader bind:value={images} multiple />
+
+<!-- Save each image as it is selected: upload resolves with the saved URL -->
+<ImageUploader bind:value={images} multiple upload={(file) => saveImage(file)} remove={(item) => deleteImage(item)} />
 ```
+
+The empty frame and each thumbnail are the same tile: `width`, `height` / `aspectRatio`, `rounded` and `customStyle` set its shape, and thumbnails are clipped to it. `onchange` gets the new value when files are selected or dropped. The remove button sets the value to `null` (single) or removes that item (multiple) at once and calls `onRemove(item)`, not `onchange`; `onRemove` is a notification and is never awaited. Pass `upload` to save each selected file right away. In `ImageUploader` it is `(file) => Promise<string>`: only that file's tile shows a spinner (the other tiles and adding still work), then the file in `value` is replaced by the resolved URL. In `FileUploader` it is `(file) => Promise<unknown>`: only that file's item shows a spinner in place of its remove button, and `value` keeps the `File`. In both, if it rejects, the file is taken out of `value` (single: the previous value comes back), and you show the error. `onchange` is called when files are selected, not when the upload finishes. An upload cannot be cancelled, and without `multiple`, choosing and dropping are ignored while it runs. Pass `remove: (item) => Promise<unknown>` to delete on a server: the item still disappears at once (no spinner), `remove` runs in the background, and if it rejects the item comes back to where it was in the current value (single: only while the value is still empty), and you show the error. Without `multiple`, an image or file chosen before `remove` settles is uploaded after it settles, and stays even if `remove` fails. The root gets `aria-busy` while an upload is pending. Files that are not accepted (wrong image type in `ImageUploader`, or larger than `maxFileSize`) are left out, and `onError({ file, reason, message })` is called once for each, before `onchange`; `reason` is `'unsupported-type'` or `'too-large'`, and `message` is ready to show. The component shows no error itself and its layout does not change: show `message` yourself, for example in a `role="alert"` element. `disabled` ignores choosing, dropping and removing, hides the remove buttons and dims the component like other disabled inputs; uploads and removals already running still finish.
 
 ---
 
