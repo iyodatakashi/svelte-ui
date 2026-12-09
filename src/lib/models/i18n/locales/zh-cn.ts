@@ -12,7 +12,14 @@ export const zhCn = {
 		unsupportedFileFormat: '不支持的文件格式',
 		fileSizeExceeded: '文件大小必须为{{maxSize}}MB或更小',
 		uploadImage: '上传图片',
-		removeFile: '删除图片'
+		removeFile: '删除图片',
+		cropArea:
+			'调整图片。拖动或使用方向键移动，双指捏合、滚动或按 + 和 - 缩放。按 Enter 应用，按 Escape 取消。',
+		cropToolbar: '调整图片',
+		zoom: '缩放',
+		zoomIn: '放大',
+		zoomOut: '缩小',
+		cropApply: '应用'
 	},
 	fileUploader: {
 		removeFile: '删除文件',

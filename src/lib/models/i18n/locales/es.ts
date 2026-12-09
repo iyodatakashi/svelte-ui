@@ -12,7 +12,14 @@ export const es = {
 		unsupportedFileFormat: 'Formato de archivo no compatible',
 		fileSizeExceeded: 'El tamaño del archivo debe ser {{maxSize}}MB o menos',
 		uploadImage: 'Subir imagen',
-		removeFile: 'Eliminar imagen'
+		removeFile: 'Eliminar imagen',
+		cropArea:
+			'Ajusta la imagen. Arrastra o usa las flechas para moverla. Pellizca, desplázate o pulsa + y - para hacer zoom. Pulsa Intro para aplicar o Escape para cancelar.',
+		cropToolbar: 'Ajustar imagen',
+		zoom: 'Zoom',
+		zoomIn: 'Acercar',
+		zoomOut: 'Alejar',
+		cropApply: 'Aplicar'
 	},
 	fileUploader: {
 		removeFile: 'Eliminar archivo',

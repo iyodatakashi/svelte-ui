@@ -105,6 +105,11 @@ const meta = {
 			description:
 				'Ignores choosing, dropping and removing, and dims the component like other disabled inputs. The remove buttons are hidden. Uploads and removals already running are not stopped.'
 		},
+		croppable: {
+			control: 'boolean',
+			description:
+				'Before a selected or dropped image is added, it can be dragged and zoomed (pinch, wheel, the slider below the tile, or + / − and the arrow keys) inside its tile. Apply puts the cropped file (the part shown in the tile, in the original pixels, type and name) in `value` and calls `onchange` and `upload` with it. There is no Cancel button: Escape stops adjusting and leaves `value` as it was (after Apply, remove the image with its remove button). GIF and SVG files are added without cropping. With `multiple`, the images are adjusted one at a time. While adjusting, another image can be dropped: without `multiple` it replaces the one being adjusted; with `multiple` it waits at the end of the line.'
+		},
 		upload: {
 			control: false,
 			description:
@@ -363,4 +368,50 @@ export const AdaptivePreview: Story = {
 export const ShowingErrors: Story = {
 	args: { value: null, maxFileSize: 100 * 1024 },
 	render: (args) => ({ Component: ImageUploaderErrorExample, props: args })
+};
+
+/** Choose a photo: it appears in the round tile, where you drag it and zoom it (pinch, wheel or the slider below). Apply crops it to the square behind the circle. Dropping another photo on the tile meanwhile starts over with that photo. */
+export const IconCrop: Story = {
+	args: {
+		value: sampleImageUrl,
+		width: 96,
+		height: 96,
+		rounded: true,
+		croppable: true
+	}
+};
+
+/** A full-width 3:1 cover: choose a tall photo and drag it to show the part you want. */
+export const CoverCrop: Story = {
+	args: {
+		value: null,
+		width: '100%',
+		aspectRatio: '3 / 1',
+		customStyle: 'border: none; border-radius: 0',
+		croppable: true
+	}
+};
+
+/** Choosing several photos adjusts them one at a time, each in the tile where it will be added. Photos dropped (or chosen with the add tile) meanwhile are adjusted after them. */
+export const MultipleCrop: Story = {
+	args: {
+		value: [sampleImageUrl],
+		multiple: true,
+		croppable: true
+	}
+};
+
+/** `upload` is called with the cropped file after Apply (here it waits 2 seconds and shows the cropped file). */
+export const IconCropUpload: Story = {
+	args: {
+		value: sampleImageUrl,
+		width: 96,
+		height: 96,
+		rounded: true,
+		croppable: true,
+		upload: (file: File) =>
+			new Promise<string>((resolve) => {
+				setTimeout(() => resolve(URL.createObjectURL(file)), 2000);
+			})
+	}
 };

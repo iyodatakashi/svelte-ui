@@ -12,7 +12,14 @@ export const ja = {
 		unsupportedFileFormat: 'サポートされていないファイル形式です',
 		fileSizeExceeded: 'ファイルサイズは{{maxSize}}MB以下にしてください',
 		uploadImage: '画像をアップロード',
-		removeFile: '画像を削除'
+		removeFile: '画像を削除',
+		cropArea:
+			'画像の位置と大きさを調整します。ドラッグか矢印キーで動かし、ピンチ・スクロール・+ と - で拡大縮小します。Enter で適用、Escape で取り消します。',
+		cropToolbar: '画像の調整',
+		zoom: '拡大率',
+		zoomIn: '拡大',
+		zoomOut: '縮小',
+		cropApply: '適用'
 	},
 	fileUploader: {
 		removeFile: 'ファイルを削除',

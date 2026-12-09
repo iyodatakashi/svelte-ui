@@ -1,9 +1,16 @@
 <!-- ImageUploader.svelte -->
 
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { t } from '#lib/models/i18n/i18n';
 	import { announceToScreenReader } from '#lib/utils/accessibility';
+	import {
+		CropTooLargeError,
+		cropImageFile,
+		isCroppableType,
+		type CropRect
+	} from '#lib/utils/imageCrop';
 	import { insertInOriginalOrder } from '#lib/utils/uploaderValue';
 	import ImageUploaderTile from './ImageUploaderTile.svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -48,6 +55,7 @@
 		// 状態/動作
 		previewAdaptive = false,
 		disabled = false,
+		croppable = false,
 
 		// 入力イベント
 		onchange = () => {}, // No params for type inference
@@ -78,7 +86,12 @@
 	}: ImageUploaderProps = $props();
 
 	let fileInputRef: HTMLInputElement;
+	let rootRef: HTMLDivElement;
 	let isHover: boolean = $state(false);
+	/** croppable: 調整を待っている画像。先頭を調整し、適用か取り消しで次へ進む */
+	let cropQueue: File[] = $state([]);
+	/** croppable: 適用した画像を切り抜いているあいだ */
+	let isCropSaving = $state(false);
 	/** upload が終わるのを待っている画像 */
 	const busyItems = new SvelteSet<ImageUploaderItem>();
 	/** まだ終わっていない remove（単一では、これが終わってから upload を呼ぶ） */
@@ -99,6 +112,11 @@
 				`${fileCount} image${fileCount > 1 ? 's' : ''} selected: ${fileNames}`
 			);
 		}
+	});
+
+	// disabled になったら、調整中の画像は取り消す（選ぶ前の状態に戻す）
+	$effect(() => {
+		if (disabled && cropQueue.length > 0 && !isCropSaving) cropQueue = [];
 	});
 
 	// =========================================================================
@@ -165,6 +183,14 @@
 		onpointerleave?.(event);
 	};
 
+	const tooLargeError = (file: File): UploaderError => ({
+		file,
+		reason: 'too-large',
+		message: t('imageUploader.fileSizeExceeded', {
+			maxSize: (maxFileSize / 1024 / 1024).toFixed(1)
+		})
+	});
+
 	// 受け付けないファイルなら、その理由と、そのまま出せる文言を返す
 	const findError = (file: File): UploaderError | null => {
 		// サポートされる画像タイプ
@@ -185,15 +211,7 @@
 			};
 		}
 
-		if (file.size > maxFileSize) {
-			return {
-				file,
-				reason: 'too-large',
-				message: t('imageUploader.fileSizeExceeded', {
-					maxSize: (maxFileSize / 1024 / 1024).toFixed(1)
-				})
-			};
-		}
+		if (file.size > maxFileSize) return tooLargeError(file);
 
 		return null;
 	};
@@ -209,24 +227,104 @@
 			return !error;
 		});
 
-		if (validFiles.length > 0) {
-			if (multiple) {
-				const nextValue = [...items, ...validFiles];
-				value = nextValue;
-				(onchange as (value: ImageUploaderItem[]) => void)(nextValue);
-				validFiles.forEach((file) => void uploadFile(file, undefined));
-			} else {
-				const previous = items[0] ?? null;
-				const nextValue = validFiles[0];
-				value = nextValue;
-				(onchange as (value: ImageUploaderItem | null) => void)(nextValue);
-				void uploadFile(nextValue, previous);
-			}
-		}
+		// croppable では、切り抜ける画像は調整を待つ列に入れ、適用したときに加える。GIF・SVG はそのまま加える。
+		// 調整中に届いた画像は、複数なら列のうしろに加え、単一なら調整中の画像と差し替えて初めからやり直す
+		// （GIF・SVG なら調整を終え、その画像をそのまま加える）
+		const accepted = multiple ? validFiles : validFiles.slice(0, 1);
+		const toCrop = croppable ? accepted.filter((file) => isCroppableType(file.type)) : [];
+		const direct = accepted.filter((file) => !toCrop.includes(file));
+		const hadFocus = rootRef?.contains(document.activeElement) ?? false;
+		const endsCropping = !multiple && accepted.length > 0 && cropQueue.length > 0;
+		if (endsCropping) cropQueue = [];
+		addFiles(direct);
+		if (toCrop.length > 0) cropQueue = [...cropQueue, ...toCrop];
+		if (endsCropping && cropQueue.length === 0 && hadFocus) void focusPickButton();
 
 		if (fileInputRef) {
 			fileInputRef.value = '';
 		}
+	};
+
+	/** 選んだ（調整した）ファイルを値に加え、onchange で知らせ、upload に渡す */
+	const addFiles = (files: File[]) => {
+		if (files.length === 0) return;
+		if (multiple) {
+			const nextValue = [...items, ...files];
+			value = nextValue;
+			(onchange as (value: ImageUploaderItem[]) => void)(nextValue);
+			files.forEach((file) => void uploadFile(file, undefined));
+		} else {
+			const previous = items[0] ?? null;
+			const nextValue = files[0];
+			value = nextValue;
+			(onchange as (value: ImageUploaderItem | null) => void)(nextValue);
+			void uploadFile(nextValue, previous);
+		}
+	};
+
+	// 調整を終えたら次の画像へ進む。列が空になったら、フォーカスを選ぶボタンに戻す（調整のタイルは消えるので）
+	const finishCropItem = async () => {
+		const hadFocus = rootRef?.contains(document.activeElement) ?? false;
+		cropQueue = cropQueue.slice(1);
+		if (cropQueue.length > 0 || !hadFocus) return;
+		await focusPickButton();
+	};
+
+	const focusPickButton = async () => {
+		await tick();
+		rootRef?.querySelector<HTMLButtonElement>('.image-uploader-tile__button')?.focus();
+	};
+
+	// 見えている範囲で切り抜いて加える。切り抜けなかったら、元のファイルも加えず onError で知らせる
+	const applyCrop = async (rect: CropRect) => {
+		const file = cropQueue[0];
+		if (!file || isCropSaving) return;
+		isCropSaving = true;
+		let cropped: File | null;
+		let failure: unknown;
+		try {
+			// 書き直すと元より大きくなることがあるので、maxFileSize に収める（超えたときだけ品質を下げる。画素数は縮めない）
+			cropped = await cropImageFile(file, rect, maxFileSize);
+		} catch (error) {
+			failure = error;
+			cropped = null;
+		} finally {
+			isCropSaving = false;
+		}
+		// 切り抜いているあいだに reset で列が消えていたら加えない（disabled になっても、進んでいる切り抜きは止めず加える）
+		if (cropQueue[0] !== file) return;
+		// 作れなかったら、元のファイルも加えず、onError で知らせてその画像の調整を終える。
+		// 品質を下げても収まらない・書き出せないときは大きすぎたとき、読み込めないときは扱えない種類のときと同じ知らせにする
+		if (cropped) addFiles([cropped]);
+		else
+			onError(
+				failure instanceof CropTooLargeError
+					? tooLargeError(file)
+					: {
+							file,
+							reason: 'unsupported-type',
+							message: t('imageUploader.unsupportedFileFormat')
+						}
+			);
+		await finishCropItem();
+	};
+
+	// 取り消したら、その画像は加えない（単一なら選ぶ前の画像のまま）
+	const cancelCrop = () => {
+		if (isCropSaving) return;
+		void finishCropItem();
+	};
+
+	// 調整する画像を読み込めなかったら、切り抜けなかったときと同じく、加えずに onError で知らせ、その画像の調整を終える
+	const failCropLoad = () => {
+		const file = cropQueue[0];
+		if (!file || isCropSaving) return;
+		onError({
+			file,
+			reason: 'unsupported-type',
+			message: t('imageUploader.unsupportedFileFormat')
+		});
+		void finishCropItem();
 	};
 
 	/** 値の中の 1 つを差し替える（next が undefined なら取り除く）。もう値に無ければ何もしない */
@@ -302,6 +400,7 @@
 	};
 
 	export const reset = () => {
+		cropQueue = [];
 		if (fileInputRef) {
 			fileInputRef.value = '';
 			value = multiple ? [] : null;
@@ -325,10 +424,14 @@
 	const hasImage = $derived(items.length > 0);
 	// 上げている画像（タイルごと）
 	const isItemBusy = (item: ImageUploaderItem) => busyItems.has(item);
-	const isBusy = $derived(items.some((item) => busyItems.has(item)));
+	const isBusy = $derived(items.some((item) => busyItems.has(item)) || isCropSaving);
 	// 選ぶためのタイル: 単一なら画像があってもこのタイル、複数なら末尾の「追加」のタイル
 	const pickItem = $derived(!multiple && hasImage ? items[0] : undefined);
-	const isPickBlocked = $derived(pickItem !== undefined && busyItems.has(pickItem));
+	// 調整した画像を切り抜いているあいだも受け付けない（調整中は受け付け、列に加えるか差し替える）
+	const cropFile = $derived(cropQueue[0]);
+	const isPickBlocked = $derived(
+		(pickItem !== undefined && busyItems.has(pickItem)) || isCropSaving
+	);
 
 	const pickButton: HTMLButtonAttributes = $derived({
 		onclick: handleClick,
@@ -366,6 +469,33 @@
 	});
 </script>
 
+{#snippet cropTile(file: File)}
+	<ImageUploaderTile
+		{file}
+		{placeholder}
+		id={id ? `${id}-crop` : undefined}
+		{width}
+		{height}
+		{aspectRatio}
+		{rounded}
+		{customStyle}
+		{previewAdaptive}
+		{icon}
+		{iconSize}
+		{iconFilled}
+		{iconWeight}
+		{iconGrade}
+		{iconOpticalSize}
+		{iconVariant}
+		loading={isCropSaving}
+		cropping
+		onCropApply={(rect) => void applyCrop(rect)}
+		onCropCancel={cancelCrop}
+		onCropLoadError={failCropLoad}
+		onCropDrop={disabled || isPickBlocked ? undefined : handleFileChange}
+	/>
+{/snippet}
+
 {#snippet tile(item: ImageUploaderItem | undefined, index: number, isPicker: boolean)}
 	<ImageUploaderTile
 		file={item instanceof File ? item : undefined}
@@ -395,6 +525,7 @@
 {/snippet}
 
 <div
+	bind:this={rootRef}
 	class="image-uploader"
 	class:image-uploader--multiple={multiple}
 	class:image-uploader--disabled={disabled}
@@ -406,7 +537,15 @@
 			{@render tile(item, index, false)}
 		{/each}
 	{/if}
-	{@render tile(pickItem, 0, true)}
+	<!-- 調整中の画像は、加わる位置（単一なら選ぶタイルの代わり、複数なら追加のタイルの前）に出す -->
+	{#if cropFile}
+		{#key cropFile}
+			{@render cropTile(cropFile)}
+		{/key}
+	{/if}
+	{#if multiple || !cropFile}
+		{@render tile(pickItem, 0, true)}
+	{/if}
 
 	<input
 		bind:this={fileInputRef}

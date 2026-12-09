@@ -12,7 +12,14 @@ export const en = {
 		unsupportedFileFormat: 'Unsupported file format',
 		fileSizeExceeded: 'File size must be {{maxSize}}MB or less',
 		uploadImage: 'Upload image',
-		removeFile: 'Remove image'
+		removeFile: 'Remove image',
+		cropArea:
+			'Adjust the image. Drag or use the arrow keys to move it. Pinch, scroll or press + and - to zoom. Press Enter to apply or Escape to cancel.',
+		cropToolbar: 'Adjust image',
+		zoom: 'Zoom',
+		zoomIn: 'Zoom in',
+		zoomOut: 'Zoom out',
+		cropApply: 'Apply'
 	},
 	fileUploader: {
 		removeFile: 'Remove file',

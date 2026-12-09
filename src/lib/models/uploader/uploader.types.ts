@@ -7,6 +7,7 @@ import type {
 	PointerHandler,
 	TouchHandler
 } from '#lib/models/eventHandler/eventHandler.types';
+import type { CropRect } from '#lib/utils/imageCrop';
 import type {
 	IconGrade,
 	IconOpticalSize,
@@ -152,6 +153,22 @@ type ImageUploaderBaseProps = {
 	 */
 	disabled?: boolean;
 	/**
+	 * Lets the user choose which part of a selected or dropped image is shown before it is added.
+	 * The image appears in its tile, where it can be dragged and zoomed (pinch, wheel, the slider
+	 * below the tile, or the keyboard). Apply puts the cropped file in `value`, calls `onchange`
+	 * and `upload` with it. There is no cancel button: Escape stops adjusting and leaves `value` as it was. The cropped file has the tile's shape
+	 * (a rectangle even when `rounded`), the original pixels, type and name. Rewriting can make the
+	 * file larger than the original; only if it is larger than `maxFileSize`, JPEG and WebP are
+	 * saved again at a lower quality (down to 0.65). The pixels are never reduced to fit. If it
+	 * still does not fit (and for PNG, which has no quality), or the browser cannot write it at that
+	 * size in the original type, `onError` is called with
+	 * `'too-large'` and the image is not added. GIF and SVG files are
+	 * added without cropping. With `multiple`, the images are adjusted one at a time. While adjusting,
+	 * another image can be dropped: without `multiple` it replaces the one being adjusted (starting
+	 * over); with `multiple` it is adjusted after the ones already waiting. @default false
+	 */
+	croppable?: boolean;
+	/**
 	 * Saves a selected file right away and resolves with the URL of the saved image. Called once
 	 * for each selected or dropped file. Until it settles, that file's tile shows a spinner and has
 	 * no remove button; then the file in `value` is replaced by the URL. If it rejects, the file is
@@ -259,6 +276,8 @@ export type ImageUploaderTileProps = {
 	loading?: boolean;
 	/** The choose button is disabled and the remove button is hidden. */
 	disabled?: boolean;
+	/** The image (`file`) is being adjusted: it can be dragged and zoomed inside the tile, and the controls float below the tile. */
+	cropping?: boolean;
 
 	// ARIA/アクセシビリティ
 	removeFileAriaLabel?: string;
@@ -266,4 +285,12 @@ export type ImageUploaderTileProps = {
 	// 入力イベント
 	/** When set, a tile with an image shows the remove button. */
 	onRemove?: () => void;
+	/** While `cropping`: called with the part of the image shown in the tile, in the pixels of the image. */
+	onCropApply?: (rect: CropRect) => void;
+	/** While `cropping`: called when Escape stops the adjustment. */
+	onCropCancel?: () => void;
+	/** While `cropping`: called when the image to adjust cannot be loaded. */
+	onCropLoadError?: () => void;
+	/** While `cropping`: when set, files can be dropped on the tile (shown like dragging over an empty tile). */
+	onCropDrop?: (files: FileList) => void;
 };
