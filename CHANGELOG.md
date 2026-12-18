@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.92] - 2026-12-18
+
+### Changed
+
+- **Icon**: The icon no longer animates its own color changes. Its `transition` now covers only `transform`. Color changes come from the parent, which the icon inherits with `color: inherit`. If you switch `Icon`'s `color` prop directly, the color now changes at once instead of fading over `--svelte-ui-transition-duration`.
+
+### Fixed
+
+- **Nav / Button / IconButton / Fab / SegmentedControl / StepNav**: When these components animate their text color (for example, when a `Nav` item is selected), the icon now changes at the same speed as the label. Previously, in WebKit browsers such as Safari, the icon kept restarting its own transition toward the parent's in-between colors and finished well after the label.
+
 ## [0.0.91] - 2026-12-09
 
 This release changes how `ImageUploader` and `FileUploader` hold their value, how `ImageUploader` draws its shape, and how both report files they do not accept. `ImageUploader` also gets `croppable`, which lets the user choose the part of an image to keep. Existing code needs the changes listed under **Breaking**.
