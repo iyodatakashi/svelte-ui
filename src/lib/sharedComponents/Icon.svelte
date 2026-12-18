@@ -104,7 +104,7 @@
 		word-wrap: normal;
 		white-space: nowrap;
 		direction: ltr;
-		transition-property: color, transform;
+		transition-property: transform;
 		transition-duration: var(--svelte-ui-transition-duration);
 		transition-timing-function: ease;
 	}
@@ -130,7 +130,7 @@
 		text-align: center;
 		line-height: 1;
 		color: inherit;
-		transition-property: color, transform;
+		transition-property: transform;
 		transition-duration: var(--svelte-ui-transition-duration);
 		transition-timing-function: ease;
 	}
